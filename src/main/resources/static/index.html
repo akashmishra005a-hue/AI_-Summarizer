@@ -1,0 +1,1102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Smart Board</title>
+
+    <!-- Mermaid -->
+    <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+
+    <style>
+
+        *{
+            margin:0;
+            padding:0;
+            box-sizing:border-box;
+        }
+
+        body{
+            font-family:'Segoe UI',sans-serif;
+            display:flex;
+            height:100vh;
+            background:#f4f4f4;
+        }
+
+        /* ================= LEFT ================= */
+
+        #board{
+            width:65%;
+            background:white;
+            padding:25px;
+            overflow-y:auto;
+        }
+
+        #finalText{
+            margin-top:20px;
+            font-size:28px;
+            line-height:1.8;
+            color:#222;
+        }
+
+        #interimText{
+            color:gray;
+            font-size:22px;
+            margin-top:10px;
+        }
+
+        /* ================= RIGHT ================= */
+
+        #sidebar{
+            width:35%;
+            background:#fafafa;
+            border-left:2px solid #ddd;
+            padding:20px;
+            overflow-y:auto;
+        }
+
+        h2{
+            margin-bottom:15px;
+        }
+
+        h3{
+            margin-top:25px;
+            margin-bottom:12px;
+        }
+
+        /* ================= BUTTONS ================= */
+
+        .controls{
+            display:flex;
+            gap:10px;
+            flex-wrap:wrap;
+        }
+
+        button{
+            border:none;
+            padding:12px 18px;
+            border-radius:10px;
+            font-size:16px;
+            cursor:pointer;
+            color:white;
+        }
+
+        .start{
+            background:green;
+        }
+
+        .stop{
+            background:red;
+        }
+
+        .clear{
+            background:#007bff;
+        }
+
+        .notesBtn{
+            background:#6c757d;
+        }
+
+        #status{
+            margin-top:15px;
+            font-weight:bold;
+            color:green;
+        }
+
+        /* ================= IMAGE ================= */
+
+        #carousel{
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            gap:10px;
+        }
+
+        .image-box{
+            width:300px;
+            height:220px;
+            object-fit:cover;
+            border-radius:12px;
+            background:white;
+            box-shadow:0 4px 10px rgba(0,0,0,0.2);
+        }
+
+        .navBtn{
+            background:#333;
+            padding:10px;
+        }
+
+        /* ================= FLOWCHART ================= */
+
+        #flowchart{
+            margin-top:15px;
+        }
+
+        .flow-item{
+            background:white;
+            padding:15px;
+            border-radius:12px;
+            margin-bottom:20px;
+            overflow-x:auto;
+            box-shadow:0 3px 10px rgba(0,0,0,0.08);
+        }
+
+        .flow-item .flow-label{
+            font-size:12px;
+            font-weight:600;
+            color:#888;
+            margin-bottom:8px;
+            text-transform:uppercase;
+            letter-spacing:0.5px;
+        }
+
+        .flow-loading{
+            font-size:13px;
+            color:#aaa;
+            padding:10px 0;
+        }
+
+        /* ================= NOTES ================= */
+
+        #notes{
+            background:white;
+            padding:15px;
+            border-radius:12px;
+            line-height:1.8;
+            white-space:pre-line;
+            box-shadow:0 3px 10px rgba(0,0,0,0.08);
+        }
+
+    </style>
+</head>
+
+<body>
+
+<!-- ================= LEFT ================= -->
+
+<div id="board">
+
+    <div class="controls">
+
+        <button class="start" onclick="startListening()">
+            🎤 Start
+        </button>
+
+        <button class="stop" onclick="stopListening()">
+            ⏹ Stop
+        </button>
+
+        <button class="clear" onclick="clearBoard()">
+            🆕 New Lecture
+        </button>
+
+        <button class="notesBtn" onclick="getNotes()">
+            📝 Notes
+        </button>
+
+    </div>
+
+    <div id="status"></div>
+
+    <div id="finalText"></div>
+
+    <div id="interimText"></div>
+
+</div>
+
+<!-- ================= RIGHT ================= -->
+
+<div id="sidebar">
+
+    <h2>🧠 AI Smart Board</h2>
+
+    <!-- IMAGES -->
+
+    <h3>🖼 Related Images</h3>
+
+    <div id="carousel">
+
+        <button class="navBtn" onclick="prevImage()">
+            ⬅
+        </button>
+
+        <img
+                id="carouselImage"
+                class="image-box"
+                src="https://via.placeholder.com/300x220?text=AI+Visuals"
+        >
+
+        <button class="navBtn" onclick="nextImage()">
+            ➡
+        </button>
+
+    </div>
+
+    <!-- FLOWCHART -->
+
+    <h3>📊 Flowcharts</h3>
+
+    <div id="flowchart"></div>
+
+    <!-- NOTES -->
+
+    <h3>📝 Lecture Notes</h3>
+
+    <div id="notes"></div>
+
+</div>
+
+<script>
+
+    // =========================
+    // MERMAID
+    // =========================
+
+    mermaid.initialize({
+        startOnLoad: false,
+        theme: 'default',
+        securityLevel: 'loose',
+        flowchart: {
+            useMaxWidth: true,
+            htmlLabels: false
+        }
+    });
+
+    // =========================
+    // SPEECH RECOGNITION
+    // =========================
+
+    const SpeechRecognition =
+        window.SpeechRecognition ||
+        window.webkitSpeechRecognition;
+
+    const recognition =
+        new SpeechRecognition();
+
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = "en-US";
+
+    let isListening = false;
+
+    // =========================
+    // DATA
+    // =========================
+
+    let finalLecture = "";
+
+    let images = [];
+    let currentIndex = 0;
+
+    let generatedImages = new Set();
+    let generatedFlowcharts = new Set();
+
+    // =========================
+    // VALID TOPICS — ANY word
+    // spoken after "flowchart"
+    // keyword is also captured
+    // =========================
+
+    const validTopics = [
+        "photosynthesis",
+        "respiration",
+        "water",
+        "java",
+        "spring",
+        "springboot",
+        "html",
+        "css",
+        "javascript",
+        "api",
+        "database",
+        "network",
+        "machinelearning",
+        "ai",
+        "python",
+        "cloud",
+        "mitosis",
+        "meiosis",
+        "dna",
+        "rna",
+        "osmosis",
+        "diffusion",
+        "evolution",
+        "gravity",
+        "algorithm",
+        "recursion",
+        "sorting",
+        "http",
+        "tcp",
+        "login",
+        "authentication",
+        "blockchain",
+        "compiler",
+        "operating",
+        "memory",
+        "cpu",
+        "digestion",
+        "circulatory",
+        "nervous",
+        "ecosystem"
+    ];
+
+    // =========================
+    // START
+    // =========================
+
+    function startListening(){
+
+        if(isListening) return;
+
+        try{
+
+            recognition.start();
+
+            isListening = true;
+
+            document.getElementById("status")
+                .innerText =
+                "🎤 Listening...";
+
+        }catch(error){
+
+            console.log(error);
+        }
+    }
+
+    // =========================
+    // STOP
+    // =========================
+
+    function stopListening(){
+
+        isListening = false;
+
+        recognition.stop();
+
+        document.getElementById("status")
+            .innerText =
+            "⏹ Stopped";
+    }
+
+    // =========================
+    // CLEAR
+    // =========================
+
+    async function clearBoard(){
+
+        recognition.stop();
+
+        isListening = false;
+
+        finalLecture = "";
+
+        generatedImages.clear();
+        generatedFlowcharts.clear();
+
+        images = [];
+
+        currentIndex = 0;
+
+        document.getElementById("finalText")
+            .innerText = "";
+
+        document.getElementById("interimText")
+            .innerText = "";
+
+        document.getElementById("flowchart")
+            .innerHTML = "";
+
+        document.getElementById("notes")
+            .innerText = "";
+
+        document.getElementById("carouselImage")
+            .src =
+            "https://via.placeholder.com/300x220?text=New+Lecture";
+
+        document.getElementById("status")
+            .innerText =
+            "🆕 New Lecture Started";
+    }
+
+    // =========================
+    // IMPORTANT WORDS
+    // =========================
+
+    function getImportantWords(text){
+
+        let words =
+            text
+            .toLowerCase()
+            .match(/\b[a-zA-Z]+\b/g)
+            || [];
+
+        return words.filter(word =>
+
+            validTopics.some(topic =>
+
+                word.includes(topic)
+
+            )
+        );
+    }
+
+    // =========================
+    // DETECT "FLOWCHART <WORD>"
+    // — user bol sakta hai
+    // "flowchart photosynthesis" ya
+    // "flowchart of mitosis" etc.
+    // =========================
+
+    function getFlowchartKeyword(text){
+
+        // Pattern: "make/create/draw flowchart of/for/on <topic>"
+        // ya sirf "flowchart of <topic>"
+        // ya "flowchart <topic>"
+        const match =
+            text
+            .toLowerCase()
+            .match(
+                /(?:make|create|draw|show|generate)?\s*(?:the\s+)?flowchart\s+(?:of|for|on|about)?\s*([a-zA-Z][a-zA-Z\s]{1,20}?)(?:\s+(?:is|are|has|the|a|an|in|and)|$)/
+            );
+
+        if(match){
+            // Multi-word topic bhi capture ho
+            return match[1].trim();
+        }
+
+        return null;
+    }
+
+    // =========================
+    // SPEECH RESULT
+    // =========================
+
+    recognition.onresult = async (event)=>{
+
+        let interim = "";
+
+        for(let i = event.resultIndex;
+            i < event.results.length;
+            i++){
+
+            let text =
+                event.results[i][0].transcript;
+
+            if(event.results[i].isFinal){
+
+                finalLecture += text + " ";
+
+                document.getElementById("finalText")
+                    .innerText =
+                    finalLecture;
+
+                // ── Check "flowchart <word>" first ──
+                const flowKeyword =
+                    getFlowchartKeyword(text);
+
+                if(
+                    flowKeyword &&
+                    !generatedFlowcharts.has(flowKeyword)
+                ){
+                    generatedFlowcharts.add(flowKeyword);
+                    generateAIFlowchart(flowKeyword);
+
+                    // Same topic ki image bhi fetch karo
+                    if(!generatedImages.has(flowKeyword)){
+                        generatedImages.add(flowKeyword);
+                        sendToBackend(flowKeyword);
+                    }
+                }
+
+                // ── Check valid topic words for IMAGE only ──
+                let words =
+                    getImportantWords(text);
+
+                for(let word of words){
+
+                    // IMAGE ONLY ONCE
+                    if(!generatedImages.has(word)){
+                        generatedImages.add(word);
+                        sendToBackend(word);
+                    }
+
+                    // NO auto-flowchart here
+                    // Flowchart sirf "flowchart of <topic>" bolne pe banega
+                }
+
+            }else{
+
+                interim += text;
+            }
+        }
+
+        document.getElementById("interimText")
+            .innerText =
+            interim;
+    };
+
+    // =========================
+    // AUTO RESTART
+    // =========================
+
+    recognition.onend = ()=>{
+
+        if(isListening){
+
+            try{
+
+                recognition.start();
+
+            }catch(e){
+
+                console.log(e);
+            }
+        }
+    };
+
+    // =========================
+    // ERROR
+    // =========================
+
+    recognition.onerror = (event)=>{
+
+        console.log(event.error);
+
+        document.getElementById("status")
+            .innerText =
+            "❌ " + event.error;
+    };
+
+    // =========================
+    // BACKEND IMAGE CALL
+    // =========================
+
+    // Wikipedia API se image fetch karo — CORS safe, no key needed
+    async function sendToBackend(keyword){
+
+        try{
+
+            // Step 1: Wikipedia search se page title lo
+            const searchUrl =
+                "https://en.wikipedia.org/w/api.php" +
+                "?action=query" +
+                "&list=search" +
+                "&srsearch=" + encodeURIComponent(keyword) +
+                "&format=json" +
+                "&origin=*" +
+                "&srlimit=3";
+
+            const searchRes = await fetch(searchUrl);
+            const searchData = await searchRes.json();
+
+            const results =
+                searchData.query.search;
+
+            if(!results || results.length === 0)
+                return;
+
+            // Step 2: Top result ke page se image lo
+            const title =
+                results[0].title;
+
+            const imgUrl =
+                "https://en.wikipedia.org/w/api.php" +
+                "?action=query" +
+                "&titles=" + encodeURIComponent(title) +
+                "&prop=pageimages" +
+                "&format=json" +
+                "&origin=*" +
+                "&pithumbsize=400";
+
+            const imgRes = await fetch(imgUrl);
+            const imgData = await imgRes.json();
+
+            const pages =
+                Object.values(imgData.query.pages);
+
+            const thumb =
+                pages[0] && pages[0].thumbnail
+                ? pages[0].thumbnail.source
+                : null;
+
+            if(thumb){
+                images = [thumb];
+                currentIndex = 0;
+                showImage();
+            }
+
+        }catch(error){
+
+            console.log("Image fetch error:", error);
+        }
+    }
+
+    // =========================
+    // SHOW IMAGE
+    // =========================
+
+    function showImage(){
+
+        if(images.length === 0)
+            return;
+
+        let img =
+            document.getElementById(
+                "carouselImage"
+            );
+
+        img.src =
+            images[currentIndex];
+
+        img.onerror = ()=>{
+
+            img.src =
+            "https://via.placeholder.com/300x220?text=No+Image";
+        };
+    }
+
+    // =========================
+    // NEXT IMAGE
+    // =========================
+
+    function nextImage(){
+
+        if(images.length === 0)
+            return;
+
+        currentIndex =
+            (currentIndex + 1)
+            % images.length;
+
+        showImage();
+    }
+
+    // =========================
+    // PREV IMAGE
+    // =========================
+
+    function prevImage(){
+
+        if(images.length === 0)
+            return;
+
+        currentIndex =
+            (currentIndex - 1 + images.length)
+            % images.length;
+
+        showImage();
+    }
+
+    setInterval(nextImage, 5000);
+
+    // =========================
+    // GENERATE AI FLOWCHART
+    // — Claude API se proper
+    // Mermaid chart banata hai
+    // kisi bhi word ke liye
+    // =========================
+
+    let flowchartIdCounter = 0;
+
+    async function generateAIFlowchart(topic){
+
+        flowchartIdCounter++;
+
+        const id = "fc_" + flowchartIdCounter;
+
+        const container =
+            document.getElementById("flowchart");
+
+        // Loading placeholder dikhao turant
+        const card = document.createElement("div");
+        card.className = "flow-item";
+        card.id = id;
+        card.innerHTML =
+            `<div class="flow-label">${topic}</div>` +
+            `<div class="flow-loading">⏳ Generating flowchart...</div>`;
+
+        container.prepend(card);
+
+        try{
+
+            // ── Category-wise safe examples ──
+            // ONLY [] {} () shapes — no ([]) [()] (())
+            const exampleMap = {
+                biology: {
+                    keywords: ["photosynthesis","respiration","mitosis","meiosis","digestion","dna","rna","osmosis","diffusion","evolution","circulatory","nervous","ecosystem"],
+                    example:
+`flowchart TD
+  A(Sunlight) --> B[Chlorophyll Absorbs Light]
+  B --> C[Water from Roots]
+  C --> D[CO2 from Air]
+  D --> E{Light Reaction}
+  E -->|produces| F[ATP and NADPH]
+  E -->|releases| G(Oxygen)
+  F --> H[Calvin Cycle]
+  H --> I(Glucose Created)`
+                },
+                programming: {
+                    keywords: ["java","python","javascript","html","css","api","database","spring","springboot","algorithm","recursion","sorting","compiler","http","tcp","authentication","login","blockchain","network","cloud","machinelearning","ai"],
+                    example:
+`flowchart TD
+  A(Client Request) --> B[Controller Layer]
+  B --> C{Validate Input}
+  C -->|Invalid| D(Return Error)
+  C -->|Valid| E[Service Layer]
+  E --> F[Repository Layer]
+  F --> G[Database Query]
+  G --> H[Process Result]
+  H --> I(Send Response)`
+                },
+                physics: {
+                    keywords: ["gravity","force","energy","momentum","velocity","thermodynamics","electricity","magnetism","optics","wave"],
+                    example:
+`flowchart TD
+  A(Object at Height) --> B[Gravitational Force Acts]
+  B --> C[Potential Energy Stored]
+  C --> D{Object Released}
+  D -->|Yes| E[Kinetic Energy Increases]
+  D -->|No| F(Stays at Rest)
+  E --> G[Velocity Increases]
+  G --> H(Hits Ground)`
+                }
+            };
+
+            // Topic ke hisaab se sahi example choose karo
+            let chosenExample = null;
+            const t = topic.toLowerCase();
+            for(const category of Object.values(exampleMap)){
+                if(category.keywords.some(k =>
+                    t.includes(k) || k.includes(t)
+                )){
+                    chosenExample = category.example;
+                    break;
+                }
+            }
+            if(!chosenExample){
+                chosenExample =
+`flowchart TD
+  A(Begin) --> B[First Step]
+  B --> C{Decision Point}
+  C -->|Path A| D[Process A]
+  C -->|Path B| E[Process B]
+  D --> F[Next Step]
+  E --> F
+  F --> G(Done)`;
+            }
+
+            const prompt =
+`Create a Mermaid.js flowchart for: "${topic}"
+
+ALLOWED SHAPES ONLY — use nothing else:
+  (text)   round node  — for start and end
+  [text]   rectangle   — for steps
+  {text}   diamond     — for decisions
+
+BANNED — these crash the renderer, never use them:
+  ([text])  [(text)]  ((text))  [/text/]
+
+Node labels must be REAL domain words for "${topic}" like actual substances, functions, organs, components — not generic words like Start End Step Process.
+
+Arrow labels where meaningful: -->|produces| -->|calls| -->|releases|
+
+6 to 9 nodes. flowchart TD only.
+No quotes or special characters inside labels.
+Return ONLY raw Mermaid code. No backticks. No explanation.
+
+Example of correct format:
+${chosenExample}`;
+
+            const response =
+                await fetch(
+                    "https://api.anthropic.com/v1/messages",
+                    {
+                        method: "POST",
+                        headers:{
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({
+                            model: "claude-sonnet-4-20250514",
+                            max_tokens: 600,
+                            messages:[{
+                                role: "user",
+                                content: prompt
+                            }]
+                        })
+                    }
+                );
+
+            const data = await response.json();
+
+            let mermaidCode =
+                data.content
+                .map(c => c.text || "")
+                .join("")
+                .trim();
+
+            // ── Sanitize Claude output ──
+            // 1. Backtick fences hata do
+            mermaidCode = mermaidCode
+                .replace(/^```[a-z]*\n?/i, "")
+                .replace(/```$/, "")
+                .trim();
+
+            // 2. Banned shapes force-replace karo
+            //    ([text]) → (text)
+            mermaidCode = mermaidCode
+                .replace(/\(\[([^\]]*)\]\)/g, "($1)");
+
+            //    [(text)] → [text]
+            mermaidCode = mermaidCode
+                .replace(/\[\(([^)]*)\)\]/g, "[$1]");
+
+            //    ((text)) → (text)
+            mermaidCode = mermaidCode
+                .replace(/\(\(([^)]*)\)\)/g, "($1)");
+
+            //    [/text/] → [text]
+            mermaidCode = mermaidCode
+                .replace(/\[\/([^/]*)\/\]/g, "[$1]");
+
+            await renderMermaidInCard(
+                card, topic, mermaidCode, id
+            );
+
+        }catch(err){
+
+            console.error("Claude error:", err);
+
+            const fallback = buildFallbackChart(topic);
+
+            await renderMermaidInCard(
+                card, topic, fallback, id
+            );
+        }
+    }
+
+    // =========================
+    // RENDER MERMAID IN CARD
+    // =========================
+
+    async function renderMermaidInCard(
+        card, topic, mermaidCode, id
+    ){
+        try{
+
+            const renderId = "render_" + id;
+
+            const { svg } =
+                await mermaid.render(
+                    renderId,
+                    mermaidCode
+                );
+
+            card.innerHTML =
+                `<div class="flow-label">${topic}</div>` +
+                svg;
+
+        }catch(renderErr){
+
+            console.warn(
+                "Mermaid render failed:", renderErr
+            );
+
+            // Second fallback: bare minimum chart
+            try{
+
+                const simple =
+                    buildFallbackChart(topic);
+
+                const renderId2 = "render2_" + id;
+
+                const { svg } =
+                    await mermaid.render(
+                        renderId2, simple
+                    );
+
+                card.innerHTML =
+                    `<div class="flow-label">${topic}</div>` +
+                    svg;
+
+            }catch(e2){
+
+                card.innerHTML =
+                    `<div class="flow-label">${topic}</div>` +
+                    `<div class="flow-loading" style="color:#e55">` +
+                    `⚠️ Could not render chart</div>`;
+            }
+        }
+    }
+
+    // =========================
+    // FALLBACK CHART
+    // simple linear chart
+    // =========================
+
+    function buildFallbackChart(topic){
+
+        const t = topic.toLowerCase();
+
+        const knownCharts = {
+            network:
+`flowchart TD
+  A(Sender) --> B[Data Packet Created]
+  B --> C[Router]
+  C --> D{Path Selected}
+  D -->|Direct| E[Switch]
+  D -->|Via ISP| F[Internet]
+  E --> G[Receiver NIC]
+  F --> G
+  G --> H(Data Received)`,
+
+            photosynthesis:
+`flowchart TD
+  A(Sunlight) --> B[Chlorophyll Absorbs Light]
+  B --> C[Water from Roots]
+  C --> D[CO2 from Air]
+  D --> E{Light Dependent Reaction}
+  E -->|produces| F[ATP and NADPH]
+  E -->|releases| G(Oxygen Out)
+  F --> H[Calvin Cycle]
+  H --> I(Glucose Created)`,
+
+            respiration:
+`flowchart TD
+  A(Oxygen Inhaled) --> B[Reaches Lungs]
+  B --> C[Enters Bloodstream]
+  C --> D[Reaches Cells]
+  D --> E{Cellular Respiration}
+  E -->|produces| F[ATP Energy]
+  E -->|releases| G[CO2 and Water]
+  G --> H(Exhaled Out)`,
+
+            java:
+`flowchart TD
+  A(Write Java Code) --> B[Compiler javac]
+  B --> C[Bytecode Class File]
+  C --> D[JVM Loads Class]
+  D --> E{JIT Compilation}
+  E -->|Interpreted| F[Execute Bytecode]
+  E -->|Compiled| G[Native Machine Code]
+  F --> H(Output)
+  G --> H`,
+
+            springboot:
+`flowchart TD
+  A(HTTP Request) --> B[DispatcherServlet]
+  B --> C[Controller Layer]
+  C --> D{Validate Input}
+  D -->|Invalid| E(Return 400 Error)
+  D -->|Valid| F[Service Layer]
+  F --> G[Repository Layer]
+  G --> H[Database Query]
+  H --> I(HTTP Response)`,
+
+            algorithm:
+`flowchart TD
+  A(Input Data) --> B[Initialize Variables]
+  B --> C{Loop Condition}
+  C -->|True| D[Process Step]
+  D --> E{Check Result}
+  E -->|Not Done| C
+  E -->|Done| F[Store Result]
+  C -->|False| F
+  F --> G(Output Result)`,
+
+            digestion:
+`flowchart TD
+  A(Food Intake) --> B[Mouth and Saliva]
+  B --> C[Esophagus]
+  C --> D[Stomach Acid]
+  D --> E[Small Intestine]
+  E --> F{Nutrients Absorbed}
+  F -->|Absorbed| G[Bloodstream]
+  F -->|Waste| H[Large Intestine]
+  H --> I(Excretion)`,
+
+            mitosis:
+`flowchart TD
+  A(Parent Cell) --> B[Interphase DNA Copies]
+  B --> C[Prophase Chromosomes Form]
+  C --> D[Metaphase Align Center]
+  D --> E[Anaphase Chromosomes Split]
+  E --> F[Telophase Two Nuclei]
+  F --> G(Two Daughter Cells)`,
+
+            http:
+`flowchart TD
+  A(Client Browser) --> B[DNS Lookup]
+  B --> C[TCP Handshake]
+  C --> D[HTTP Request Sent]
+  D --> E[Server Receives]
+  E --> F{Process Request}
+  F -->|Found| G[HTTP 200 Response]
+  F -->|Not Found| H[HTTP 404 Error]
+  G --> I(Browser Renders Page)`,
+
+            cloud:
+`flowchart TD
+  A(User Request) --> B[Load Balancer]
+  B --> C[Auto Scaling Group]
+  C --> D[Virtual Machine]
+  D --> E{Process Request}
+  E -->|Data Needed| F[Cloud Storage]
+  E -->|Compute Only| G[Return Result]
+  F --> G
+  G --> H(Response to User)`,
+
+            sorting:
+`flowchart TD
+  A(Unsorted Array) --> B[Pick Pivot Element]
+  B --> C{Compare Elements}
+  C -->|Smaller| D[Move to Left]
+  C -->|Larger| E[Move to Right]
+  D --> F[Sort Left Sub-array]
+  E --> G[Sort Right Sub-array]
+  F --> H[Merge Arrays]
+  G --> H
+  H --> I(Sorted Array)`
+        };
+
+        for(const [key, chart] of Object.entries(knownCharts)){
+            if(t.includes(key) || key.includes(t)){
+                return chart;
+            }
+        }
+
+        // Koi known topic nahi mila
+        // Claude se hi generate hoga, yeh sirf last resort hai
+        const label =
+            topic.charAt(0).toUpperCase() +
+            topic.slice(1);
+
+        return (
+            "flowchart TD\n" +
+            "  A(" + label + ") --> B[Gathering Info]\n" +
+            "  B --> C[Processing]\n" +
+            "  C --> D[Result]"
+        );
+    }
+
+    // =========================
+    // NOTES
+    // =========================
+
+    function getNotes(){
+
+        let notes =
+
+            "📚 Lecture Notes\n\n"
+
+            + finalLecture;
+
+        document.getElementById("notes")
+            .innerText =
+            notes;
+    }
+
+</script>
+
+</body>
+</html>
